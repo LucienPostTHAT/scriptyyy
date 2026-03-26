@@ -1,0 +1,64 @@
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GAMEPASS_ID = 1702730665
+local ACCESS_STORE = DataStoreService:GetDataStore("LucienHub_GamepassAccess_V1")
+
+local remote = ReplicatedStorage:FindFirstChild("LucienHubAccess") or Instance.new("RemoteEvent")
+remote.Name = "LucienHubAccess"
+remote.Parent = ReplicatedStorage
+
+local function dsKey(userId)
+	return "user_" .. tostring(userId)
+end
+
+local function ownsPass(userId)
+	local ok, result = pcall(function()
+		return MarketplaceService:UserOwnsGamePassAsync(userId, GAMEPASS_ID)
+	end)
+	return ok and result or false
+end
+
+local function saveAccess(userId)
+	pcall(function()
+		ACCESS_STORE:UpdateAsync(dsKey(userId), function(old)
+			old = old or {}
+			old.hasAccess = true
+			old.gamepassId = GAMEPASS_ID
+			old.updatedAt = os.time()
+			return old
+		end)
+	end)
+end
+
+local function syncPlayer(player)
+	local hasPass = ownsPass(player.UserId)
+	if hasPass then
+		saveAccess(player.UserId)
+	end
+
+	remote:FireClient(player, "AccessStatus", {
+		unlocked = hasPass,
+		gamepassId = GAMEPASS_ID,
+	})
+end
+
+Players.PlayerAdded:Connect(syncPlayer)
+
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, gamePassId, wasPurchased)
+	if gamePassId ~= GAMEPASS_ID then
+		return
+	end
+
+	local unlocked = wasPurchased or ownsPass(player.UserId)
+	if unlocked then
+		saveAccess(player.UserId)
+	end
+
+	remote:FireClient(player, "PurchaseFinished", {
+		unlocked = unlocked,
+		gamepassId = GAMEPASS_ID,
+	})
+end)
